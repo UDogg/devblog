@@ -1,13 +1,16 @@
-
 name: DevJournal Hourly Commits
 
 on:
   schedule:
-    - cron: '17 * * * *'
+    - cron: '17,47 * * * *'
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: devjournal-heartbeat
+  cancel-in-progress: false
 
 jobs:
   heartbeat:
@@ -17,7 +20,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check four-day window
+      - name: Check eight-day window
         id: window
         run: |
           NOW=$(date -u +%s)
@@ -36,12 +39,29 @@ jobs:
           git config user.name "Utkarsh Choudhary"
           git config user.email "${{ secrets.COMMIT_EMAIL }}"
 
-      - name: Create hourly commit
+      - name: Create heartbeat commit
         if: steps.window.outputs.active == 'true'
         run: |
           mkdir -p .devjournal
-          echo "$(date -u +'%Y-%m-%dT%H:%M:%SZ') - Automated heartbeat" >> .devjournal/activity.log
+
+          # Skip if the last heartbeat is under 50 min old (manual runs always commit)
+          if [ "${{ github.event_name }}" != "workflow_dispatch" ] && [ -s .devjournal/activity.log ]; then
+            LAST=$(tail -n 1 .devjournal/activity.log | cut -d' ' -f1)
+            AGE=$(( $(date -u +%s) - $(date -u -d "$LAST" +%s) ))
+            if [ "$AGE" -lt 3000 ]; then
+              echo "Last heartbeat $LAST is ${AGE}s old; skipping." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+
+          echo "$(date -u +'%Y-%m-%dT%H:%M:%SZ') - Automated heartbeat (${{ github.event_name }}, run #${{ github.run_number }})" >> .devjournal/activity.log
 
           git add .devjournal/activity.log
           git commit -m "chore: hourly activity heartbeat"
-          git push
+
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push && exit 0
+            sleep 5
+          done
+          echo "Push failed after 3 attempts" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 1
