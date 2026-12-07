@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import html
 import secrets
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
@@ -13,6 +14,7 @@ TOKEN = secrets.token_urlsafe(32)
 # pages from reading articles (and the form token) through the browser.
 ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 MAX_FORM_BYTES = 16_000_000
+WRITE_LOCK = threading.Lock()
 
 
 def esc(value: str) -> str:
@@ -67,7 +69,7 @@ def form_page(values: dict | None = None, article_id: str | None = None, error: 
     error_html = f'<p class="notice error" role="alert">{esc(error)}</p>' if error else ""
     body = f"""
 <a href="/">← Back to articles</a><h1>{heading}</h1>
-<p class="muted">Up to {MAX_ARTICLES} articles. Content is encrypted when saved.</p>
+<p class="muted">Up to {MAX_ARTICLES} articles. Content is encrypted in the repository; the published site is public.</p>
 {error_html}
 <form class="panel" method="post" action="{esc(action)}">
 <input type="hidden" name="token" value="{TOKEN}">
@@ -75,7 +77,8 @@ def form_page(values: dict | None = None, article_id: str | None = None, error: 
 <label for="description">Short description <span class="hint">· shown on the homepage and in search results</span></label>
 <input id="description" name="description" maxlength="300" required value="{esc(values.get('description', ''))}">
 <label for="content">Article content <span class="hint">· Markdown</span></label>
-<textarea id="content" name="content" required>{esc(values.get('content', ''))}</textarea>
+<textarea id="content" name="content" required>
+{esc(values.get('content', ''))}</textarea>
 <div class="actions"><button type="submit">Save article</button><a class="button secondary" href="/">Cancel</a></div>
 </form>"""
     return layout(body, f"{heading} · DevJournal Studio")
@@ -157,7 +160,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def read_form(self) -> dict[str, str]:
         length = int(self.headers.get("Content-Length", "0") or 0)
-        if length > MAX_FORM_BYTES:
+        if length < 0 or length > MAX_FORM_BYTES:
             raise ValueError("Form is too large.")
         parsed = parse_qs(self.rfile.read(length).decode("utf-8"), keep_blank_values=True)
         return {k: v[0] for k, v in parsed.items()}
@@ -190,6 +193,19 @@ class Handler(BaseHTTPRequestHandler):
             self.send_html(message_page("Not found"), 404)
 
     def do_POST(self) -> None:
+        # Last-resort guard: an unexpected bug returns a readable 500 page
+        # instead of silently dropping the connection.
+        try:
+            self._handle_post()
+        except Exception as exc:
+            print(f"[DevJournal] Unhandled error: {exc!r}")
+            self.send_html(
+                message_page("Something went wrong", "See the terminal for details."), 500
+            )
+
+    def _handle_post(self) -> None:
+        # Everything that doesn't touch the article store happens before the lock,
+        # so a slow client can't block other requests.
         if not self.host_allowed():
             return
         try:
@@ -197,52 +213,56 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             self.send_html(message_page("Could not read form", str(exc)), 400)
             return
-        if not secrets.compare_digest(form.get("token", ""), TOKEN):
+        if not secrets.compare_digest(form.get("token", "").encode(), TOKEN.encode()):
             self.send_html(message_page("Request rejected", "Reload the local interface and try again."), 403)
             return
 
         parsed = urlparse(self.path)
-        try:
-            articles = load_articles()
-        except Exception as exc:
-            self.send_html(message_page("Could not load content", str(exc)), 500)
-            return
 
-        if parsed.path == "/new":
-            if len(articles) >= MAX_ARTICLES:
-                self.send_html(message_page("Article limit reached"), 409)
+        # Serialise load -> modify -> save so concurrent POSTs can't clobber each other.
+        with WRITE_LOCK:
+            try:
+                articles = load_articles()
+            except Exception as exc:
+                self.send_html(message_page("Could not load content", str(exc)), 500)
                 return
-            values, error = clean_fields(form)
-            if error:
-                self.send_html(form_page(values, error=error), 400)
-                return
-            articles.insert(0, new_article(values["title"], values["description"], values["content"], articles))
-        elif parsed.path == "/edit":
-            article_id = parse_qs(parsed.query).get("id", [""])[0]
-            article = next((a for a in articles if a["id"] == article_id), None)
-            if article is None:
-                self.send_html(message_page("Article not found"), 404)
-                return
-            values, error = clean_fields(form)
-            if error:
-                self.send_html(form_page(values, article_id, error), 400)
-                return
-            if values["title"] != article["title"]:
-                article["slug"] = unique_slug(values["title"], articles, exclude_id=article_id)
-            article.update(values)
-            article["updated_at"] = utc_now()
-        elif parsed.path == "/delete":
-            article_id = form.get("id", "")
-            articles = [a for a in articles if a["id"] != article_id]
-        else:
-            self.send_html(message_page("Not found"), 404)
-            return
 
-        try:
-            save_articles(articles)
-        except Exception as exc:
-            self.send_html(message_page("Could not save article", str(exc)), 400)
-            return
+            if parsed.path == "/new":
+                if len(articles) >= MAX_ARTICLES:
+                    self.send_html(message_page("Article limit reached"), 409)
+                    return
+                values, error = clean_fields(form)
+                if error:
+                    self.send_html(form_page(values, error=error), 400)
+                    return
+                articles.insert(0, new_article(values["title"], values["description"], values["content"], articles))
+            elif parsed.path == "/edit":
+                article_id = parse_qs(parsed.query).get("id", [""])[0]
+                article = next((a for a in articles if a["id"] == article_id), None)
+                if article is None:
+                    self.send_html(message_page("Article not found"), 404)
+                    return
+                values, error = clean_fields(form)
+                if error:
+                    self.send_html(form_page(values, article_id, error), 400)
+                    return
+                if values["title"] != article["title"]:
+                    article["slug"] = unique_slug(values["title"], articles, exclude_id=article_id)
+                article.update(values)
+                article["updated_at"] = utc_now()
+            elif parsed.path == "/delete":
+                article_id = form.get("id", "")
+                articles = [a for a in articles if a["id"] != article_id]
+            else:
+                self.send_html(message_page("Not found"), 404)
+                return
+
+            try:
+                save_articles(articles)
+            except Exception as exc:
+                self.send_html(message_page("Could not save article", str(exc)), 400)
+                return
+
         self.redirect()
 
     def log_message(self, fmt: str, *args) -> None:
