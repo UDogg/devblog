@@ -47,25 +47,28 @@ jobs:
             echo 0 > "$COUNTER"
           fi
 
-          COUNT=$(cat "$COUNTER")
-
-          if [ "$COUNT" -ge 196 ]; then
-            echo "Target reached. No further commits."
+          # Stop date lives in streak.env (STOP_AT) so every automation shares it.
+          STOP_AT=$(sed -n 's/^STOP_AT=//p' streak.env | tr -d '[:space:]')
+          END=$([ -n "$STOP_AT" ] && date -u -d "$STOP_AT" +%s 2>/dev/null) || { echo "::error file=streak.env::STOP_AT='$STOP_AT' is not a valid date"; exit 1; }
+          if [ "$(date -u +%s)" -ge "$END" ]; then
+            echo "Past STOP_AT ($STOP_AT). No further commits." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+
+          COUNT=$(cat "$COUNTER")
 
           NEXT=$((COUNT + 1))
           echo "$NEXT" > "$COUNTER"
 
           git add "$COUNTER"
 
-          git commit -m "chore: scheduled maintenance $NEXT/196"
+          git commit -m "chore: scheduled maintenance $NEXT"
 
           # Other workflows also push to this branch; rebase and retry on conflict.
           BRANCH="${{ github.event.repository.default_branch }}"
           for i in 1 2 3; do
             if git pull --rebase origin "$BRANCH" && git push origin "HEAD:$BRANCH"; then
-              echo "Successful scheduled commit: $NEXT/196"
+              echo "Successful scheduled commit: $NEXT"
               exit 0
             fi
             sleep $((i * 5))

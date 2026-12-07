@@ -20,16 +20,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Check eight-day window
+      - name: Check stop date (STOP_AT in streak.env)
         id: window
         run: |
-          NOW=$(date -u +%s)
-          START=$(date -u -d "2026-12-07T06:17:00Z" +%s)
-          END=$(date -u -d "2026-12-15T06:17:00Z" +%s)
-
-          if [ "$NOW" -ge "$START" ] && [ "$NOW" -lt "$END" ]; then
+          STOP_AT=$(sed -n 's/^STOP_AT=//p' streak.env | tr -d '[:space:]')
+          END=$([ -n "$STOP_AT" ] && date -u -d "$STOP_AT" +%s 2>/dev/null) || { echo "::error file=streak.env::STOP_AT='$STOP_AT' is not a valid date"; exit 1; }
+          if [ "$(date -u +%s)" -lt "$END" ]; then
             echo "active=true" >> "$GITHUB_OUTPUT"
           else
+            echo "Past STOP_AT ($STOP_AT); skipping." | tee -a "$GITHUB_STEP_SUMMARY"
             echo "active=false" >> "$GITHUB_OUTPUT"
           fi
 
