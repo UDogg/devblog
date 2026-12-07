@@ -1,6 +1,6 @@
 import unittest
 from devjournal.crypto import create_key, encrypt_articles, decrypt_articles
-from devjournal.store import new_article, unique_slug, validate_articles
+from devjournal.store import MAX_ARTICLES, new_article, unique_slug, validate_articles
 
 
 class CoreTests(unittest.TestCase):
@@ -11,17 +11,22 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(decrypt_articles(encrypted, key), articles)
         self.assertNotIn("Hello", str(encrypted))
 
-    def test_hard_cap_three(self):
-        articles = [new_article(f"Title {i}", "Description", "Content") for i in range(3)]
-        validate_articles(articles)
-        articles.append(new_article("Fourth", "Description", "Content"))
+    def test_hard_cap(self):
+        articles = [
+            new_article(f"Title {i}", "Description", "Content")
+            for i in range(MAX_ARTICLES)
+        ]
+        validate_articles(articles)  # exactly at the cap is allowed
+        articles.append(new_article("One too many", "Description", "Content"))
         with self.assertRaises(ValueError):
             validate_articles(articles)
 
     def test_tampering_is_rejected(self):
         key = create_key()
         envelope = encrypt_articles([], key)
-        envelope["ciphertext"] = envelope["ciphertext"][:-4] + "AAAA"
+        c = envelope["ciphertext"]
+        # Always change the ciphertext (flip the first base64 character).
+        envelope["ciphertext"] = ("B" if c[0] == "A" else "A") + c[1:]
         with self.assertRaises(Exception):
             decrypt_articles(envelope, key)
 
@@ -67,9 +72,9 @@ class GeneratorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch.object(generator, "OUTPUT", Path(tmp) / "_site"):
                 out = generator.build_site([a, b])
-            home = (out / "index.html").read_text()
+            home = (out / "index.html").read_text(encoding="utf-8")
             self.assertLess(home.index("Second post"), home.index("First post"))
-            post = (out / "articles" / "first-post" / "index.html").read_text()
+            post = (out / "articles" / "first-post" / "index.html").read_text(encoding="utf-8")
             self.assertIn("<strong>world</strong>", post)
             self.assertIn("Newer →", post)
             self.assertTrue((out / "assets" / "style.css").exists())
