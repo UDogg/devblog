@@ -28,9 +28,11 @@ jobs:
         env:
           AUTHOR_NAME: ${{ secrets.STREAK_AUTHOR_NAME }}
           AUTHOR_EMAIL: ${{ secrets.STREAK_AUTHOR_EMAIL }}
+          FALLBACK_EMAIL: ${{ secrets.COMMIT_EMAIL }}
         run: |
-          git config user.name "$AUTHOR_NAME"
-          git config user.email "$AUTHOR_EMAIL"
+          # Fall back to the identity hourly-commits.yml uses if the STREAK_* secrets are not set.
+          git config user.name "${AUTHOR_NAME:-Utkarsh Choudhary}"
+          git config user.email "${AUTHOR_EMAIL:-$FALLBACK_EMAIL}"
 
       - name: Create hourly contribution commit
         env:
@@ -59,6 +61,14 @@ jobs:
 
           git commit -m "chore: scheduled maintenance $NEXT/196"
 
-          git push origin HEAD:${{ github.event.repository.default_branch }}
-
-          echo "Successful scheduled commit: $NEXT/196"
+          # Other workflows also push to this branch; rebase and retry on conflict.
+          BRANCH="${{ github.event.repository.default_branch }}"
+          for i in 1 2 3; do
+            if git pull --rebase origin "$BRANCH" && git push origin "HEAD:$BRANCH"; then
+              echo "Successful scheduled commit: $NEXT/196"
+              exit 0
+            fi
+            sleep $((i * 5))
+          done
+          echo "Push failed after 3 attempts" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 1
