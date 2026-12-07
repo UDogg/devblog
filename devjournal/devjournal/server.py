@@ -12,7 +12,7 @@ TOKEN = secrets.token_urlsafe(32)
 # Only answer requests addressed to this machine. This blocks DNS-rebinding
 # pages from reading articles (and the form token) through the browser.
 ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
-MAX_FORM_BYTES = 1_000_000
+MAX_FORM_BYTES = 16_000_000
 
 
 def esc(value: str) -> str:
