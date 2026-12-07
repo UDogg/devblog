@@ -120,6 +120,75 @@ def article_meta(article: dict) -> str:
     parts = [date_tag(published(article)), f"{reading_minutes(article['content'])} min read"]
     return '<p class="eyebrow meta">' + '<span aria-hidden="true"> · </span>'.join(p for p in parts if p) + "</p>"
 
+_FENCE_RE = re.compile(r"^\s{0,3}(```|~~~)")
+_H1_RE = re.compile(r"^#\s+(.+?)\s*#*\s*$")
+
+
+def split_chapters(source: str) -> list[dict]:
+    """Split on top-level '# ' headings, ignoring fenced code.
+    Returns [] unless there are at least two chapters (normal articles are untouched)."""
+    chapters: list[dict] = []
+    preamble: list[str] = []
+    current: dict | None = None
+    fence: str | None = None
+    for line in source.split("\n"):
+        m = _FENCE_RE.match(line)
+        if m:
+            fence = m.group(1) if fence is None else (None if m.group(1) == fence else fence)
+        h = None if fence else _H1_RE.match(line)
+        if h:
+            current = {"title": h.group(1).strip(), "lines": []}
+            chapters.append(current)
+        elif current is None:
+            preamble.append(line)
+        else:
+            current["lines"].append(line)
+    if len(chapters) < 2:
+        return []
+    result = []
+    intro = "\n".join(preamble).strip()
+    if intro:
+        result.append({"title": "Introduction", "content": intro})
+    result += [{"title": c["title"], "content": "\n".join(c["lines"]).strip()} for c in chapters]
+    return result
+
+
+def render_toc(chapters: list[dict]) -> str:
+    items = "".join(
+        f'<li><a href="./chapter-{i}/index.html">{html.escape(c["title"])}</a>'
+        f'<small> · {reading_minutes(c["content"])} min</small></li>'
+        for i, c in enumerate(chapters, 1)
+    )
+    return f'<nav class="toc" aria-label="Chapters"><h2>Contents</h2><ul>{items}</ul></nav>'
+
+
+def write_chapter_pages(article: dict, chapters: list[dict], out_dir: Path) -> None:
+    total = len(chapters)
+    for i, ch in enumerate(chapters, 1):
+        nav = []
+        if i > 1:
+            nav.append(
+                f'<a class="prev" href="../chapter-{i - 1}/index.html">'
+                f'<small>← Previous</small>{html.escape(chapters[i - 2]["title"])}</a>'
+            )
+        if i < total:
+            nav.append(
+                f'<a class="next" href="../chapter-{i + 1}/index.html">'
+                f'<small>Next →</small>{html.escape(chapters[i]["title"])}</a>'
+            )
+        nav_html = f'<nav class="post-nav" aria-label="Chapters">{"".join(nav)}</nav>' if nav else ""
+        body = (
+            f'<a class="back" href="../index.html">← {html.escape(article["title"])}</a>'
+            f'<article class="article"><p class="eyebrow meta">{i} of {total} · {reading_minutes(ch["content"])} min read</p>'
+            f'<h1>{html.escape(ch["title"])}</h1>'
+            f'<div class="prose">{render_markdown(ch["content"])}</div></article>{nav_html}'
+        )
+        chapter_dir = out_dir / f"chapter-{i}"
+        chapter_dir.mkdir(parents=True, exist_ok=True)
+        (chapter_dir / "index.html").write_text(
+            page(f'{ch["title"]} · {article["title"]}', article["description"], body, prefix="../../../", og_type="article"),
+            encoding="utf-8",
+        )
 
 def build_site(articles: list[dict]) -> Path:
     validate_articles(articles)
@@ -162,16 +231,24 @@ def build_site(articles: list[dict]) -> Path:
             )
         nav_html = f'<nav class="post-nav" aria-label="More articles">{"".join(nav)}</nav>' if nav else ""
 
+        article_dir = OUTPUT / "articles" / article["slug"]
+        article_dir.mkdir(parents=True, exist_ok=True)
+
+        chapters = split_chapters(article["content"])
+        if chapters:
+            content_html = render_toc(chapters)
+            write_chapter_pages(article, chapters, article_dir)
+        else:
+            content_html = f'<div class="prose">{render_markdown(article["content"])}</div>'
+
         article_body = (
             '<a class="back" href="../../index.html">← All articles</a>'
             f'<article class="article">{article_meta(article)}'
             f"<h1>{title}</h1>"
             f'<p class="lead">{description}</p>'
-            f'<div class="prose">{render_markdown(article["content"])}</div>'
+            f"{content_html}"
             f"{updated_note}</article>{nav_html}"
         )
-        article_dir = OUTPUT / "articles" / article["slug"]
-        article_dir.mkdir(parents=True, exist_ok=True)
         (article_dir / "index.html").write_text(
             page(article["title"], article["description"], article_body, prefix="../../", og_type="article"),
             encoding="utf-8",
