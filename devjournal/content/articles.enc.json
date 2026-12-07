@@ -1,0 +1,7 @@
+{
+  "format": "devjournal-encrypted-json",
+  "version": 1,
+  "algorithm": "AES-256-GCM",
+  "nonce": "G9psww7yhMXzSpHS",
+  "ciphertext": "/HpYuIuFtWkaYXKNyS5dN0mnv3A66jR2FRZrfKoTyCRDX/s3utf53SzNLw=="
+}
