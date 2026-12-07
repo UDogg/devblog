@@ -47,29 +47,65 @@ def validate_articles(articles: list[dict]) -> None:
             raise ValueError("Article text fields must be strings.")
         if not article["title"].strip() or not article["content"].strip():
             raise ValueError("Article title and content are required.")
+        if not _ID_RE.fullmatch(article["id"]):
+            raise ValueError("Article IDs must be UUIDs (they become file names).")
+        if len(article["content"].encode("utf-8")) > MAX_ARTICLE_BYTES:
+            raise ValueError(f"Article content is over {MAX_ARTICLE_BYTES // 1_000_000} MB.")
         if article["id"] in ids or article["slug"] in slugs:
             raise ValueError("Article IDs and slugs must be unique.")
         ids.add(article["id"])
         slugs.add(article["slug"])
 
 
+def _article_path(article_id: str) -> Path:
+    return CONTENT_DIR / f"{article_id}.enc.json"
+
+
+def _read_article_file(path: Path, key: bytes) -> dict:
+    envelope = json.loads(path.read_text(encoding="utf-8"))
+    items = decrypt_articles(envelope, key)  # crypto.py is reused unchanged: one article per envelope
+    if len(items) != 1:
+        raise ValueError(f"{path.name} must hold exactly one article.")
+    return items[0]
+
+
+def _newest_first(articles: list[dict]) -> list[dict]:
+    return sorted(articles, key=lambda a: a.get("published_at") or a.get("created_at", ""), reverse=True)
+
+
 def load_articles() -> list[dict]:
-    if not CONTENT_FILE.exists():
+    paths = sorted(CONTENT_DIR.glob("*.enc.json")) if CONTENT_DIR.exists() else []
+    if not paths and not CONTENT_FILE.exists():
         return []
-    envelope = json.loads(CONTENT_FILE.read_text(encoding="utf-8"))
-    articles = decrypt_articles(envelope, load_key(KEY_FILE))
+    key = load_key(KEY_FILE)
+    if paths:
+        articles = [_read_article_file(p, key) for p in paths]
+    else:  # legacy single-file store; the next save migrates it
+        envelope = json.loads(CONTENT_FILE.read_text(encoding="utf-8"))
+        articles = decrypt_articles(envelope, key)
     validate_articles(articles)
-    return articles
+    return _newest_first(articles)
 
 
 def save_articles(articles: list[dict]) -> None:
     validate_articles(articles)
     key = load_key(KEY_FILE)
-    envelope = encrypt_articles(articles, key)
-    CONTENT_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = CONTENT_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(envelope, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(CONTENT_FILE)
+    CONTENT_DIR.mkdir(parents=True, exist_ok=True)
+    on_disk = {p.name: _read_article_file(p, key) for p in CONTENT_DIR.glob("*.enc.json")}
+    wanted = {_article_path(a["id"]).name: a for a in articles}
+
+    for name, article in wanted.items():
+        if on_disk.get(name) == article:
+            continue  # unchanged: leave the file alone so git stores nothing new
+        path = CONTENT_DIR / name
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(encrypt_articles([article], key), indent=2) + "\n", encoding="utf-8")
+        tmp.replace(path)
+
+    for name in on_disk.keys() - wanted.keys():  # deleted articles
+        (CONTENT_DIR / name).unlink()
+    if CONTENT_FILE.exists():  # legacy file is now migrated
+        CONTENT_FILE.unlink()
 
 
 def utc_now() -> str:
