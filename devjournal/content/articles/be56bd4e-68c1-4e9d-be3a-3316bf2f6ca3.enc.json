@@ -1,0 +1,7 @@
+{
+  "format": "devjournal-encrypted-json",
+  "version": 1,
+  "algorithm": "AES-256-GCM",
+  "nonce": "MGCAI8bsQW/4fynT",
+  "ciphertext": "1A4245JdSwDhnImK3AuAhVexz8EFM+G6dvOZxicPdjmOW48k/uG6t0TNydZuUVaoNsJKBMDMWdefFzHKZ41/pKB2licUZuUqso4gAuXi/VzMjArQyUTMliUBlasOCQLto8uwB3040+FawikVR3D7wf6lIysVP1kja6DCIPMxAtghYPjh+b7NX9/ETSTfBaNC48g7V1VqCBtdNZDKS5NhCy27OwTq5UFNFDnvht3fYuhK0bxYpYnByqKW0H+N/N13ZqrmSlXLDUxDuZFBZSnHe0vkzqC+bxaOTlIh0S5oIvpjvK3AIaqVDinMq3g30Gmap6LJqfQlrZYRQntlo6viK8ebpcnj+8tMgClUi9Yg4tpD2pbhYq8KllFIkUVXjaU4DergsSJnuuzs/Sqe21oTDOqLWIPSNCogi6bHp1v4tv7GABXkgQM1wqphxdN+lb3B"
+}
