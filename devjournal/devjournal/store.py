@@ -11,6 +11,7 @@ from .crypto import load_key, encrypt_articles, decrypt_articles
 ROOT = Path(__file__).resolve().parent.parent
 CONTENT_FILE = ROOT / "content" / "articles.enc.json"
 KEY_FILE = ROOT / ".devjournal.key"
+MAX_ARTICLES = 3
 
 
 def slugify(value: str) -> str:
@@ -19,11 +20,21 @@ def slugify(value: str) -> str:
     return value or "article"
 
 
+def unique_slug(title: str, articles: list[dict], exclude_id: str | None = None) -> str:
+    """Return a slug for ``title`` that no other article already uses."""
+    base = slugify(title)
+    taken = {a.get("slug") for a in articles if a.get("id") != exclude_id}
+    slug, n = base, 2
+    while slug in taken:
+        slug, n = f"{base}-{n}", n + 1
+    return slug
+
+
 def validate_articles(articles: list[dict]) -> None:
     if not isinstance(articles, list):
         raise ValueError("Articles must be a list.")
-    if len(articles) > 3:
-        raise ValueError("DevJournal has a hard limit of three articles.")
+    if len(articles) > MAX_ARTICLES:
+        raise ValueError(f"DevJournal has a hard limit of {MAX_ARTICLES} articles.")
     ids, slugs = set(), set()
     required = {"id", "title", "slug", "description", "content", "created_at", "updated_at"}
     for article in articles:
@@ -58,12 +69,18 @@ def save_articles(articles: list[dict]) -> None:
     tmp.replace(CONTENT_FILE)
 
 
-def new_article(title: str, description: str, content: str) -> dict:
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def new_article(
+    title: str, description: str, content: str, existing: list[dict] | None = None
+) -> dict:
+    now = utc_now()
     return {
         "id": str(uuid.uuid4()),
         "title": title.strip(),
-        "slug": slugify(title),
+        "slug": unique_slug(title, existing or []),
         "description": description.strip(),
         "content": content,
         "created_at": now,

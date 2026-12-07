@@ -71,6 +71,10 @@ The interface supports:
 - Edit an existing article.
 - Delete an article.
 - Markdown content.
+- Friendly validation: if a save fails, the form keeps what you typed.
+- Unique article URLs, even for duplicate titles. Editing an article only changes its URL when the title changes.
+
+The server only answers requests addressed to `127.0.0.1:8765` or `localhost:8765`, which blocks other websites from reaching it through your browser.
 
 Every save encrypts the complete article collection and writes it to `content/articles.enc.json`.
 
@@ -84,6 +88,14 @@ python -m http.server 8000 --directory _site
 Open <http://127.0.0.1:8000>.
 
 `_site/` is generated output and is ignored by Git.
+
+The generated site includes reading time, readable dates, links between newer and older articles, linkable headings, and automatic dark mode.
+
+Run the tests with:
+
+```bash
+python -m unittest tests/test_core.py
+```
 
 ## 5. Publish to GitHub
 

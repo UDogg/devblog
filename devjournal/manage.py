@@ -4,18 +4,9 @@ from __future__ import annotations
 
 import argparse
 import base64
-import json
-import os
-import secrets
-import sys
-from pathlib import Path
 
-from devjournal.crypto import create_key, load_key, encrypt_articles, decrypt_articles
-from devjournal.store import CONTENT_FILE, load_articles, save_articles, validate_articles
-from devjournal.server import serve
-
-ROOT = Path(__file__).resolve().parent
-KEY_FILE = ROOT / ".devjournal.key"
+from devjournal.crypto import create_key, load_key
+from devjournal.store import KEY_FILE, load_articles, save_articles, validate_articles
 
 
 def main() -> int:
@@ -38,7 +29,6 @@ def main() -> int:
             KEY_FILE.chmod(0o600)
         except OSError:
             pass
-        from devjournal.store import save_articles
         save_articles([])
         print(f"Created {KEY_FILE} and initialized encrypted empty content.")
         print("Add the base64 value inside this file to GitHub Actions secret DEVJOURNAL_KEY.")
@@ -46,6 +36,8 @@ def main() -> int:
         return 0
 
     if args.command == "serve":
+        from devjournal.server import serve
+
         load_key(KEY_FILE)
         serve()
         return 0
