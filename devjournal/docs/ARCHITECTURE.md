@@ -3,7 +3,7 @@
 ## Runtime components
 
 1. **Local authoring UI**: Python standard-library HTTP server bound exclusively to `127.0.0.1:8765`.
-2. **Encrypted content store**: `content/articles.enc.json`, authenticated with AES-256-GCM.
+2. Encrypted content store: one file per article, `content/articles/<id>.enc.json`, each authenticated with AES-256-GCM.
 3. **Static generator**: decrypts locally or in GitHub Actions, renders Markdown, sanitizes generated HTML, and writes `_site/`.
 4. **GitHub Pages**: receives only generated static files as a Pages artifact.
 
@@ -16,7 +16,7 @@
 
 ## Hard cap
 
-`validate_articles()` rejects more than three articles. It runs on every load, save, and build. The UI also prevents creating a fourth article, but the backend validation is authoritative.
+`validate_articles()` rejects more than 24 articles or any article over 12 MB.
 
 ## Content format
 
