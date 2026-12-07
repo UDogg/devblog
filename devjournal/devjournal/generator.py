@@ -208,7 +208,7 @@ def build_site(articles: list[dict]) -> Path:
             f'<article class="card">{article_meta(article)}'
             f'<h2><a href="./articles/{slug}/index.html">{title}</a></h2>'
             f"<p>{description}</p>"
-            f'<a class="read-more" href="./articles/{slug}/index.html" aria-label="Read {html.escape(article["title"], quote=True)}">Read article →</a></article>'
+            f'<a class="read-more" href="./articles/{slug}/index.html" aria-label="Read article: {html.escape(article["title"], quote=True)}">Read article →</a></article>'
         )
 
         updated = article.get("updated_at", "")
