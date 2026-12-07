@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import argparse
 import base64
+import os
+import sys
 
 from devjournal.crypto import create_key, load_key
-from devjournal.store import KEY_FILE, load_articles, save_articles, validate_articles
+from devjournal.store import KEY_FILE, MAX_ARTICLES, load_articles, save_articles, validate_articles
 
 
 def main() -> int:
@@ -24,11 +26,10 @@ def main() -> int:
             print("Back it up securely; it is not displayed again.")
             return 0
         key = create_key()
-        KEY_FILE.write_text(base64.b64encode(key).decode("ascii") + "\n", encoding="ascii")
-        try:
-            KEY_FILE.chmod(0o600)
-        except OSError:
-            pass
+        fd = os.open(KEY_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="ascii") as fh:
+            fh.write(base64.b64encode(key).decode("ascii") + "\n")
+        save_articles([])
         save_articles([])
         print(f"Created {KEY_FILE} and initialized encrypted empty content.")
         print("Add the base64 value inside this file to GitHub Actions secret DEVJOURNAL_KEY.")
@@ -52,11 +53,15 @@ def main() -> int:
     if args.command == "validate":
         articles = load_articles()
         validate_articles(articles)
-        print(f"Valid encrypted content: {len(articles)}/3 articles")
+        print(f"Valid encrypted content: {len(articles)}/{MAX_ARTICLES} articles")
         return 0
 
     return 2
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except (RuntimeError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        raise SystemExit(1)
