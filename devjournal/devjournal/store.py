@@ -5,6 +5,7 @@ import re
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from cryptography.exceptions import InvalidTag
 
 from .crypto import load_key, encrypt_articles, decrypt_articles
 
@@ -13,8 +14,9 @@ CONTENT_DIR = ROOT / "content" / "articles"
 CONTENT_FILE = ROOT / "content" / "articles.enc.json"  # legacy single-file store, migrated on first save
 KEY_FILE = ROOT / ".devjournal.key"
 MAX_ARTICLES = 24
-MAX_ARTICLE_BYTES = 12_000_000  # keeps each encrypted file well under GitHub's 25 MB web-upload limit
+MAX_ARTICLE_BYTES = 24_000_000  # keeps each encrypted file well under GitHub's 25 MB web-upload limit
 _ID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_SLUG_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
 
 def slugify(value: str) -> str:
@@ -49,6 +51,8 @@ def validate_articles(articles: list[dict]) -> None:
             raise ValueError("Article title and content are required.")
         if not _ID_RE.fullmatch(article["id"]):
             raise ValueError("Article IDs must be UUIDs (they become file names).")
+        if not _SLUG_RE.fullmatch(article["slug"]):
+            raise ValueError("Article slugs may only contain a-z, 0-9 and hyphens.")
         if len(article["content"].encode("utf-8")) > MAX_ARTICLE_BYTES:
             raise ValueError(f"Article content is over {MAX_ARTICLE_BYTES // 1_000_000} MB.")
         if article["id"] in ids or article["slug"] in slugs:
@@ -63,10 +67,16 @@ def _article_path(article_id: str) -> Path:
 
 def _read_article_file(path: Path, key: bytes) -> dict:
     envelope = json.loads(path.read_text(encoding="utf-8"))
-    items = decrypt_articles(envelope, key)  # crypto.py is reused unchanged: one article per envelope
+    try:
+        items = decrypt_articles(envelope, key)  # crypto.py is reused unchanged: one article per envelope
+    except InvalidTag:
+        raise ValueError(f"{path.name}: wrong key, or the file was modified.") from None
     if len(items) != 1:
         raise ValueError(f"{path.name} must hold exactly one article.")
-    return items[0]
+    item = items[0]
+    if item.get("id") != path.name.removesuffix(".enc.json"):
+        raise ValueError(f"{path.name}: article ID does not match the file name.")
+    return item
 
 
 def _newest_first(articles: list[dict]) -> list[dict]:
@@ -78,6 +88,11 @@ def load_articles() -> list[dict]:
     if not paths and not CONTENT_FILE.exists():
         return []
     key = load_key(KEY_FILE)
+    if paths and CONTENT_FILE.exists():
+        raise RuntimeError(
+            "Both content/articles/ and the legacy articles.enc.json exist. "
+            "Merge or remove the legacy file; the next save would delete it."
+        )
     if paths:
         articles = [_read_article_file(p, key) for p in paths]
     else:  # legacy single-file store; the next save migrates it
