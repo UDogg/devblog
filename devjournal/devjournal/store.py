@@ -9,9 +9,12 @@ from pathlib import Path
 from .crypto import load_key, encrypt_articles, decrypt_articles
 
 ROOT = Path(__file__).resolve().parent.parent
-CONTENT_FILE = ROOT / "content" / "articles.enc.json"
+CONTENT_DIR = ROOT / "content" / "articles"
+CONTENT_FILE = ROOT / "content" / "articles.enc.json"  # legacy single-file store, migrated on first save
 KEY_FILE = ROOT / ".devjournal.key"
-MAX_ARTICLES = 3
+MAX_ARTICLES = 24
+MAX_ARTICLE_BYTES = 12_000_000  # keeps each encrypted file well under GitHub's 25 MB web-upload limit
+_ID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
 def slugify(value: str) -> str:
