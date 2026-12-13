@@ -3,7 +3,9 @@ name: Streak Keeper
 
 on:
   schedule:
-    - cron: '17 * * * *'
+    # Every 30 min, offset from hourly-commits (:17/:47) so GitHub's
+    # best-effort scheduler gets more distinct chances to fire.
+    - cron: '7,37 * * * *'
   workflow_dispatch:
 
 permissions:
